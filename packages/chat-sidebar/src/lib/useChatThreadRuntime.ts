@@ -23,6 +23,7 @@ import {
 import { isClassification } from './classification';
 import { guidanceEnabled } from './guidanceFlags';
 import { buildGuidancePayload } from './guidanceRequest';
+import { studyRequestFields } from './guidanceLog';
 import { findingFromReply } from './topics';
 import { buildPlan, markKey, RequestedMark } from './badgePlan';
 import { setActivePlan } from './badgeState';
@@ -86,6 +87,7 @@ export function useChatThreadRuntime(): AssistantRuntime {
                         ids.remoteId,
                         ids.threadId
                     );
+                    const study = studyRequestFields();
                     return {
                         body: {
                             ...body,
@@ -94,6 +96,15 @@ export function useChatThreadRuntime(): AssistantRuntime {
                             trigger,
                             messageId,
                             ...(guidance ? { guidance } : {}),
+                            ...(study
+                                ? {
+                                      study: {
+                                          ...study,
+                                          threadId:
+                                              ids.remoteId ?? ids.threadId,
+                                      },
+                                  }
+                                : {}),
                         },
                     };
                 },

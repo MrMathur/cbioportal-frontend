@@ -111,6 +111,7 @@ function raw(overrides: Partial<RawClassification> = {}): RawClassification {
         },
         needs_groups: false,
         study_is_collection: false,
+        needs_external_knowledge: false,
         uses_open_page: false,
         multi_part: false,
         parts: [],
@@ -225,7 +226,7 @@ test('two named studies are ambiguous; one is specified (L4)', () => {
     assert.equal(one.guidance_degree, 'light_prescribing_checking');
 });
 
-test('an open study fills cohort as whole study and the study slot', () => {
+test('an open study fills the study slot, not the cohort (L3)', () => {
     const c = resolveClassification(
         raw({
             slots: {
@@ -234,32 +235,128 @@ test('an open study fills cohort as whole study and the study slot', () => {
                 measure: slot('specified', 'mutation frequency'),
             },
         }),
-        ctx({ catalog: catalog({ selectedStudies: [STUDIES[2]] }) }),
+        ctx({
+            catalog: catalog({
+                selectedStudies: [STUDIES[2]],
+                selectedStudyCancerTypes: [
+                    { name: 'Breast Invasive Ductal Carcinoma', count: 1500 },
+                    { name: 'Breast Invasive Lobular Carcinoma', count: 190 },
+                ],
+            }),
+        }),
         'How often is TP53 mutated?'
     );
-    assert.equal(c.slots.cohort.value, 'whole study');
-    assert.equal(c.slots.cohort.source, 'page');
+    assert.equal(c.slots.cohort.status, 'missing');
+    assert.deepEqual(c.slots.cohort.options, [
+        'whole study',
+        'Breast Invasive Ductal Carcinoma',
+        'Breast Invasive Lobular Carcinoma',
+    ]);
     assert.equal(c.slots.study.status, 'specified');
     assert.equal(c.slots.study.source, 'page');
-    assert.equal(c.level, 'L4');
+    assert.equal(c.level, 'L3');
+    assert.deepEqual(c.gaps, ['cohort:missing']);
 });
 
-test('a chosen study without a cancer type is its whole cohort', () => {
+test('a named study without a cancer type leaves the cohort missing (L3)', () => {
     const c = resolveClassification(
         raw({
             slots: {
                 ...raw().slots,
                 cohort: slot('missing', null),
                 study: slot('specified', 'METABRIC', ['brca_metabric']),
+                entity: slot('specified', 'all genes'),
+                measure: slot('specified', 'top N'),
+            },
+        }),
+        ctx(),
+        'What are the top 5 most frequently mutated genes in METABRIC?'
+    );
+    assert.equal(c.slots.cohort.status, 'missing');
+    assert.equal(c.slots.study.status, 'specified');
+    assert.equal(c.level, 'L3');
+});
+
+test('"whole study" said explicitly with a named study is L4', () => {
+    const c = resolveClassification(
+        raw({
+            slots: {
+                ...raw().slots,
+                cohort: slot('specified', 'whole study'),
+                study: slot('specified', 'METABRIC', ['brca_metabric']),
                 entity: slot('specified', 'TP53'),
-                measure: slot('specified', 'overall survival'),
+                measure: slot('specified', 'mutation frequency'),
+            },
+        }),
+        ctx(),
+        'TP53 mutation frequency in the whole METABRIC study'
+    );
+    assert.equal(c.slots.cohort.value, 'whole study');
+    assert.equal(c.level, 'L4');
+    assert.deepEqual(c.gaps, []);
+});
+
+test('cohort and study both open is L2; only one is L3', () => {
+    const base = {
+        ...raw().slots,
+        entity: slot('specified', 'TP53'),
+        measure: slot('specified', 'mutation frequency'),
+    };
+    const neither = resolveClassification(
+        raw({ slots: base }),
+        ctx(),
+        'Which patients have a TP53 G199V mutation?'
+    );
+    assert.equal(neither.level, 'L2');
+    assert.deepEqual(neither.gaps, ['cohort:missing', 'study:missing']);
+
+    const ambiguousCohortNamedStudy = resolveClassification(
+        raw({
+            slots: {
+                ...base,
+                cohort: slot('ambiguous', 'lung cancer', ['lung']),
+                study: slot('specified', 'METABRIC', ['brca_metabric']),
             },
         }),
         ctx(),
         'm'
     );
-    assert.equal(c.slots.cohort.status, 'specified');
-    assert.equal(c.slots.cohort.value, 'whole study');
+    assert.equal(ambiguousCohortNamedStudy.slots.cohort.status, 'ambiguous');
+    assert.equal(ambiguousCohortNamedStudy.level, 'L3');
+    assert.deepEqual(ambiguousCohortNamedStudy.gaps, ['cohort:ambiguous']);
+});
+
+test('a gap in another core part is L2 even with cohort and study set', () => {
+    const c = resolveClassification(
+        raw({
+            slots: {
+                ...raw().slots,
+                cohort: slot('specified', 'breast cancer', ['brca']),
+                study: slot('specified', 'METABRIC', ['brca_metabric']),
+                entity: slot('specified', 'KRAS'),
+                measure: slot('ambiguous', 'outcomes'),
+            },
+        }),
+        ctx(),
+        'm'
+    );
+    assert.equal(c.level, 'L2');
+    assert.deepEqual(c.gaps, ['measure:ambiguous']);
+});
+
+test('needs_external_knowledge is kept for data questions only', () => {
+    const data = resolveClassification(
+        raw({ needs_external_knowledge: true }),
+        ctx(),
+        'm'
+    );
+    assert.equal(data.needs_external_knowledge, true);
+    const other = resolveClassification(
+        raw({ request_type: 'interface', needs_external_knowledge: true }),
+        ctx(),
+        'm'
+    );
+    assert.equal(other.needs_external_knowledge, false);
 });
 
 test('groups are core only when needed per group', () => {
@@ -478,10 +575,10 @@ test('guidance sections exist for every name the picker can ask for', () => {
     assert.doesNotMatch(block, /rationale/);
 });
 
-test('the classify prompt is tagged with codebook version 5', () => {
+test('the classify prompt is tagged with codebook version 6', () => {
     for (const file of ['./classifyPrompt.md', './guidancePrompt.md']) {
         const text = readFileSync(new URL(file, import.meta.url), 'utf-8');
-        assert.match(text, /codebook_version: 5/);
+        assert.match(text, /codebook_version: 6/);
     }
 });
 
@@ -511,7 +608,7 @@ test('log CSV flattens classifications and client events', () => {
     const lines = [
         JSON.stringify({
             at: '2026-11-03T10:00:00Z',
-            codebook_version: 5,
+            codebook_version: 6,
             event: 'classification',
             session_id: 's1',
             participant: 'P01',
@@ -521,7 +618,7 @@ test('log CSV flattens classifications and client events', () => {
         'not json',
         JSON.stringify({
             at: '2026-11-03T10:01:00Z',
-            codebook_version: 5,
+            codebook_version: 6,
             event: 'slot_edit',
             session_id: 's1',
             participant: 'P01',
@@ -723,7 +820,7 @@ test('a new question ignores the open page even when it covers the cohort', () =
 test('log CSV puts a page step in the move column', () => {
     const line = JSON.stringify({
         at: '2026-11-05T10:00:00Z',
-        codebook_version: 5,
+        codebook_version: 6,
         event: 'page_action',
         session_id: 's',
         participant: '',

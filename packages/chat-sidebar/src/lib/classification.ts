@@ -2,7 +2,7 @@
 // classification streamed as a `data-classification` part before each guided
 // reply.
 
-export const CODEBOOK_VERSION = 5;
+export const CODEBOOK_VERSION = 6;
 
 export const SLOT_NAMES = [
     'cohort',
@@ -38,6 +38,9 @@ export interface Classification {
     core_slots: SlotName[];
     level: 'L1' | 'L2' | 'L3' | 'L4' | null;
     guidance_degree: string;
+    // The parts that put a data question at L2 or L3, e.g. "cohort:missing".
+    gaps?: string[];
+    needs_external_knowledge?: boolean;
     multi_part: boolean;
     // The separate answers a multi-part message asks for; empty otherwise.
     parts?: string[];

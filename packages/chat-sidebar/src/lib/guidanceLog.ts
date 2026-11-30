@@ -1,11 +1,14 @@
 import {
-    guidanceEnabled,
     guidanceParticipant,
     guidanceSessionId,
+    pageContextEnabled,
+    studyBlock,
+    studyCondition,
 } from './guidanceFlags';
 
-// Client-side events for the guided assistant's research log (the server's
-// guidanceLog.ts), next to the classifications the server writes itself.
+// Client-side events for the research log (the server's guidanceLog.ts), next
+// to the classifications and chat turns the server writes itself. Written in
+// both study conditions; outside a study only with the guided assistant on.
 export type GuidanceEvent =
     | 'slot_edit'
     | 'aim_edit'
@@ -21,14 +24,15 @@ export type GuidanceEvent =
     | 'badge_click'
     | 'part_select'
     | 'page_update_sent'
-    | 'slot_answer_sent';
+    | 'slot_answer_sent'
+    | 'report_generated';
 
 export function logGuidanceEvent(
     event: GuidanceEvent,
     threadId: string | undefined,
     payload: Record<string, unknown>
 ): void {
-    if (!guidanceEnabled) return;
+    if (!pageContextEnabled) return;
     fetch('/api/chat/log', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -36,6 +40,8 @@ export function logGuidanceEvent(
             event,
             sessionId: guidanceSessionId,
             participant: guidanceParticipant,
+            condition: studyCondition,
+            block: studyBlock,
             threadId: threadId ?? '',
             payload,
         }),
@@ -43,4 +49,15 @@ export function logGuidanceEvent(
     }).catch(err => {
         console.warn('[chat-sidebar] guidance log failed', err);
     });
+}
+
+/** What every chat request carries for the log: who, in which block. */
+export function studyRequestFields(): Record<string, string> | undefined {
+    if (!pageContextEnabled) return undefined;
+    return {
+        sessionId: guidanceSessionId,
+        participant: guidanceParticipant,
+        condition: studyCondition,
+        block: studyBlock,
+    };
 }

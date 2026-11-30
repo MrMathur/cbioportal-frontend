@@ -29,6 +29,8 @@ import {
     subscribe,
 } from '@/lib/chatSession';
 import { downloadTextFile } from '@/lib/download';
+import { chatOnly } from '@/lib/guidanceFlags';
+import { logGuidanceEvent } from '@/lib/guidanceLog';
 import { embedded } from '@/lib/parent-origin';
 import { appendScreenshotAppendix } from '@/lib/report';
 import { requestSidebarMode } from '@/lib/sidebar-mode';
@@ -76,6 +78,9 @@ export const ChatHeader: FC<{ models: ModelInfo[] }> = ({ models }) => {
                 throw new Error(error ?? 'report generation failed');
             }
             const { report } = await res.json();
+            logGuidanceEvent('report_generated', undefined, {
+                report: String(report).slice(0, 15000),
+            });
             downloadTextFile(
                 `cbioportal-research-report-${Date.now()}.md`,
                 appendScreenshotAppendix(report, messages)
@@ -113,28 +118,30 @@ export const ChatHeader: FC<{ models: ModelInfo[] }> = ({ models }) => {
                         ))}
                     </select>
                 )}
-                <TooltipIconButton
-                    tooltip={
-                        reportError ??
-                        'Generate a research report of current chat'
-                    }
-                    side="bottom"
-                    type="button"
-                    variant="outline"
-                    size="icon-sm"
-                    className={reportError ? 'text-destructive' : ''}
-                    aria-label="Generate a research report of current chat"
-                    onClick={onGenerateReport}
-                    disabled={isRunning || generatingReport || isEmpty}
-                >
-                    {generatingReport ? (
-                        <LoaderIcon className="animate-spin" />
-                    ) : reportError ? (
-                        <TriangleAlertIcon />
-                    ) : (
-                        <FileChartColumnIcon />
-                    )}
-                </TooltipIconButton>
+                {!chatOnly && (
+                    <TooltipIconButton
+                        tooltip={
+                            reportError ??
+                            'Generate a research report of current chat'
+                        }
+                        side="bottom"
+                        type="button"
+                        variant="outline"
+                        size="icon-sm"
+                        className={reportError ? 'text-destructive' : ''}
+                        aria-label="Generate a research report of current chat"
+                        onClick={onGenerateReport}
+                        disabled={isRunning || generatingReport || isEmpty}
+                    >
+                        {generatingReport ? (
+                            <LoaderIcon className="animate-spin" />
+                        ) : reportError ? (
+                            <TriangleAlertIcon />
+                        ) : (
+                            <FileChartColumnIcon />
+                        )}
+                    </TooltipIconButton>
+                )}
                 <ButtonGroup>
                     <Button
                         variant="outline"

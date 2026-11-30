@@ -6,6 +6,8 @@ import { ToastContainer } from 'react-toastify';
 
 import PortalHeader from './PortalHeader';
 import ChatSidebar from 'shared/components/chatSidebar/ChatSidebar';
+import StudyPanel from 'shared/components/chatSidebar/StudyPanel';
+import { studySession } from 'shared/components/chatSidebar/studySession';
 import { getBrowserWindow, isWebdriver } from 'cbioportal-frontend-commons';
 import { observer } from 'mobx-react';
 
@@ -166,7 +168,12 @@ export default class Container extends React.Component<IContainerProps, {}> {
                             id="a11y-announcer"
                             className="sr-only"
                         ></div>
-                        <ChatSidebar />
+                        <StudyPanel />
+                        {/* Keyed by the study session, so a new block or
+                            condition remounts the sidebar on a new chat. */}
+                        {studySession.condition !== 'dashboard' && (
+                            <ChatSidebar key={studySession.sessionId} />
+                        )}
                     </div>
                 </ErrorBoundary>
             </AppContext.Provider>

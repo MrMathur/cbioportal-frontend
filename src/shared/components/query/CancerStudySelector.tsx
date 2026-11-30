@@ -226,17 +226,22 @@ export default class CancerStudySelector extends React.Component<
     }
 
     private windowSizeDisposer: IReactionDisposer;
+    // Cleared on unmount, so a resize just before it doesn't measure a
+    // component that is gone.
+    private resizeTimeout: ReturnType<typeof setTimeout> | undefined;
 
     componentDidMount(): void {
-        let resizeTimeout: any;
         this.windowSizeDisposer = reaction(
             () => {
                 return WindowStore.size;
             },
             () => {
                 if (this.props.forkedMode) {
-                    clearTimeout(resizeTimeout);
-                    resizeTimeout = setTimeout(() => this.setListHeight(), 200);
+                    clearTimeout(this.resizeTimeout);
+                    this.resizeTimeout = setTimeout(
+                        () => this.setListHeight(),
+                        200
+                    );
                 }
             },
             { fireImmediately: true }
@@ -254,6 +259,7 @@ export default class CancerStudySelector extends React.Component<
     }
 
     componentWillUnmount(): void {
+        clearTimeout(this.resizeTimeout);
         this.windowSizeDisposer();
         this.studyFilterOptionsReaction();
     }

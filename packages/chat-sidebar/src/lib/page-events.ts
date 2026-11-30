@@ -1,7 +1,8 @@
 import { setCatalogPage } from './catalog';
 import { setHoveredFromPortal } from './badgeState';
 import { noteSettledPage } from './navigationState';
-import { guidanceEnabled } from './guidanceFlags';
+import { chatOnly, guidanceEnabled } from './guidanceFlags';
+import { recordChatOnlyPage } from './chatOnlyPageSteps';
 import { setLatestQuestionPage } from './researchQuestion';
 import { setPageSyncPage } from './pageSync';
 import { setFollowupsPage, setFollowupsSidebarOpen } from './followups';
@@ -121,6 +122,8 @@ export function listenForPageEvents(): void {
             if (guidanceEnabled) {
                 setLatestQuestionPage(event.href);
                 setPageSyncPage(event);
+            } else if (chatOnly) {
+                recordChatOnlyPage(event);
             }
         }
         updatePageType(event);

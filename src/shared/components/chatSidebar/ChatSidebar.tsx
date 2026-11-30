@@ -18,12 +18,15 @@ import {
     clearHighlights,
     emphasizeHighlight,
     setBadgeHoverListener,
+    setBadgeHoverLogger,
     setHighlights,
     setHoveredHighlight,
 } from './highlightStore';
 import { ChatHighlightEdges } from './ChatHighlightEdges';
 import { scrollToHighlight } from './highlightScroll';
 import { getCatalog, getStudyContext } from './catalog';
+import { logBadgeHover } from './studyLogger';
+import { studySession } from './studySession';
 import {
     captureViewport,
     waitForNetworkIdle,
@@ -203,6 +206,7 @@ export default class ChatSidebar extends React.Component<{}, {}> {
         setBadgeHoverListener(key =>
             this.postToIframe({ type: 'chat-sidebar:badgeHover', key })
         );
+        setBadgeHoverLogger(logBadgeHover);
     }
 
     componentWillUnmount() {
@@ -214,6 +218,7 @@ export default class ChatSidebar extends React.Component<{}, {}> {
         this.applyReservedWidth(0);
         clearHighlights();
         setBadgeHoverListener(undefined);
+        setBadgeHoverLogger(undefined);
         this.webMcp.stop();
         this.pageEvents.stop();
     }
@@ -438,6 +443,14 @@ export default class ChatSidebar extends React.Component<{}, {}> {
             'portalUrl',
             window.location.origin + normalizeBasePath(getLoadConfig().basePath)
         );
+        // The study condition decides the sidebar's features (chat or the
+        // full prototype), and the running block names the session.
+        params.set('condition', studySession.condition);
+        if (studySession.running) {
+            params.set('session', studySession.sessionId);
+            params.set('block', studySession.block);
+            if (studySession.topic) params.set('topic', studySession.topic);
+        }
         if (readFlag(GUIDANCE_STORAGE_KEY)) params.set('guidance', '1');
         if (readFlag(GUIDANCE_DEBUG_STORAGE_KEY)) {
             params.set('guidanceDebug', '1');
@@ -451,7 +464,9 @@ export default class ChatSidebar extends React.Component<{}, {}> {
             /* on by default */
         }
         try {
-            const participant = localStorage.getItem(PARTICIPANT_STORAGE_KEY);
+            const participant =
+                (studySession.running && studySession.participant) ||
+                localStorage.getItem(PARTICIPANT_STORAGE_KEY);
             if (participant) params.set('participant', participant);
         } catch {
             /* no participant code */

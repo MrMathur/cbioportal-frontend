@@ -9,6 +9,8 @@ const BASE_COLUMNS = [
     'codebook_version',
     'session_id',
     'participant',
+    'condition',
+    'block',
     'thread_id',
     'message',
     'request_type',
@@ -26,6 +28,8 @@ const BASE_COLUMNS = [
     'page_navigation',
     'needs_groups',
     'core_slots',
+    'gaps',
+    'needs_external_knowledge',
 ];
 
 const SLOT_COLUMNS = SLOT_NAMES.flatMap(n => [
@@ -45,6 +49,13 @@ const TAIL_COLUMNS = [
     'model',
     'latency_ms',
     'error',
+    // Chat turns.
+    'user_message',
+    'reply',
+    'tool_calls',
+    'tool_errors',
+    'tokens_in',
+    'tokens_out',
     // Client events.
     'slot',
     'old_value',
@@ -82,6 +93,10 @@ const CLIENT_FIELDS = [
     'topic_title',
     'question',
     'href',
+    'user_message',
+    'reply',
+    'tool_calls',
+    'tool_errors',
 ];
 
 export function entryToRow(entry: Json): Record<string, unknown> {
@@ -92,6 +107,8 @@ export function entryToRow(entry: Json): Record<string, unknown> {
         codebook_version: entry.codebook_version,
         session_id: entry.session_id,
         participant: entry.participant,
+        condition: entry.condition,
+        block: entry.block,
         thread_id: entry.thread_id,
     };
     const c: Json | undefined = payload.classification;
@@ -113,6 +130,8 @@ export function entryToRow(entry: Json): Record<string, unknown> {
             page_navigation: c.page_navigation ?? false,
             needs_groups: c.needs_groups,
             core_slots: c.core_slots,
+            gaps: c.gaps,
+            needs_external_knowledge: c.needs_external_knowledge,
             broad_aim: c.drafts?.broad_aim,
             working_question: c.drafts?.working_question,
             concrete_analysis: c.drafts?.concrete_analysis,
@@ -132,6 +151,10 @@ export function entryToRow(entry: Json): Record<string, unknown> {
         // Page changes carry their own move (refine, broaden, sibling).
         if (typeof payload.move === 'string') row.move = payload.move;
     }
+    if (payload.usage) {
+        row.tokens_in = payload.usage.inputTokens;
+        row.tokens_out = payload.usage.outputTokens;
+    }
     row.model = payload.model;
     row.latency_ms = payload.latency_ms;
     row.error = payload.error;
@@ -147,6 +170,7 @@ export function entryToRow(entry: Json): Record<string, unknown> {
                 'error',
                 'message',
                 'move',
+                'usage',
             ].includes(key)
         ) {
             details[key] = value;

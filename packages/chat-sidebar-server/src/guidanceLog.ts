@@ -1,7 +1,8 @@
-// The guided assistant's research log: one JSON object per line, appended to
-// GUIDANCE_LOG_PATH. Classifications are written by the server; slot edits,
-// restores and topic changes are posted by the sidebar (/api/chat/log).
-// exportLog.ts turns it into CSV.
+// The research log: one JSON object per line, appended to GUIDANCE_LOG_PATH.
+// Classifications and chat turns are written by the server; slot edits,
+// badges and the user's steps are posted by the sidebar, and study blocks,
+// page views and clicks by the portal's study panel (/api/chat/log).
+// exportLog.ts turns it into CSV, studyExport.ts into a session report.
 
 import { appendFile, mkdir } from 'fs/promises';
 import { dirname, join } from 'path';
@@ -42,11 +43,27 @@ export const CLIENT_EVENTS = [
     // The user answered the chat by filling a slot in the research question
     // box, and the sidebar sent that answer to the chat.
     'slot_answer_sent',
+    // The research report the user generated (prototype).
+    'report_generated',
+    // From the portal's study panel, in every condition: a block started or
+    // ended, the condition switched, the participant's final question and
+    // findings, every page they saw, their clicks, and badges hovered.
+    'block_start',
+    'block_end',
+    'condition_change',
+    'task_answer',
+    'page_view',
+    'ui_click',
+    'badge_hover',
 ] as const;
 
 export type ClientEvent = typeof CLIENT_EVENTS[number];
 
-export type LogEvent = 'classification' | 'classification_error' | ClientEvent;
+export type LogEvent =
+    | 'classification'
+    | 'classification_error'
+    | 'chat_turn'
+    | ClientEvent;
 
 export interface LogEntry {
     at: string;
@@ -54,6 +71,10 @@ export interface LogEntry {
     event: LogEvent;
     session_id: string;
     participant: string;
+    // The study condition ('dashboard', 'chat' or 'prototype') and block
+    // number; empty outside a study.
+    condition?: string;
+    block?: string;
     thread_id: string;
     payload: Record<string, unknown>;
 }
@@ -101,6 +122,8 @@ export function parseClientEvent(
         event: b.event as ClientEvent,
         session_id: str(b.sessionId),
         participant: str(b.participant),
+        condition: str(b.condition),
+        block: str(b.block),
         thread_id: str(b.threadId),
         payload,
     };

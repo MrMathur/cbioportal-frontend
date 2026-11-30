@@ -1,0 +1,98 @@
+// The study panel floats at the top right of the page, left of the chat
+// sidebar when one is open.
+.study-panel {
+    position: fixed;
+    top: 6px;
+    right: calc(var(--chat-sidebar-reserved-width, 0px) + 10px);
+    z-index: 1060;
+    font-size: 12px;
+
+    .study-panel-toggle {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 3px 9px;
+        border: 1px solid #ccc;
+        border-radius: 12px;
+        background: rgba(255, 255, 255, 0.95);
+        color: #333;
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+        cursor: pointer;
+        float: right;
+    }
+
+    .study-panel-dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: #bbb;
+
+        &.running {
+            background: #2e9e4f;
+        }
+    }
+
+    .study-panel-body {
+        clear: both;
+        margin-top: 30px;
+        width: 280px;
+        padding: 10px;
+        border: 1px solid #ccc;
+        border-radius: 6px;
+        background: #fff;
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+
+        label {
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+            margin: 0;
+            font-weight: normal;
+            color: #555;
+        }
+
+        input,
+        select,
+        textarea {
+            font-size: 12px;
+            padding: 2px 4px;
+            border: 1px solid #ccc;
+            border-radius: 3px;
+            color: #333;
+        }
+
+        textarea {
+            resize: vertical;
+        }
+    }
+
+    .study-panel-row {
+        display: flex;
+        gap: 8px;
+
+        label {
+            flex: 1;
+        }
+
+        .study-panel-narrow {
+            flex: 0 0 60px;
+        }
+    }
+
+    .study-panel-section {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        padding-top: 8px;
+        border-top: 1px solid #eee;
+    }
+
+    .study-panel-links {
+        display: flex;
+        gap: 10px;
+        flex-wrap: wrap;
+    }
+}

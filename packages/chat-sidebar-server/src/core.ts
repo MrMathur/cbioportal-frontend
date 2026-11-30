@@ -104,6 +104,12 @@ const LOCAL_SYSTEM_PROMPT_TEXT = readFileSync(
     join(__dirname, 'systemPrompt.md'),
     'utf-8'
 );
+// Added to the system prompt in the chat-only study condition, which has no
+// guidance block to say how to answer the user's steps on the page.
+const CHAT_ONLY_PROMPT_TEXT = readFileSync(
+    join(__dirname, 'chatOnlyPrompt.md'),
+    'utf-8'
+);
 const LOCAL_REPORT_PROMPT_TEXT = readFileSync(
     join(__dirname, 'reportPrompt.md'),
     'utf-8'
@@ -116,7 +122,7 @@ const LOCAL_HIGHLIGHTS_PROMPT_TEXT = readFileSync(
     join(__dirname, 'highlightsPrompt.md'),
     'utf-8'
 );
-// Codebook version 5: the request classification and the per-level guidance
+// Codebook version 6: the request classification and the per-level guidance
 // added to the reply's system prompt. Local only, not in Langfuse.
 const CLASSIFY_PROMPT_TEXT = readFileSync(
     join(__dirname, 'classifyPrompt.md'),
@@ -392,6 +398,29 @@ export const AVAILABLE_MODELS: readonly ModelInfo[] = [
 
 export const MODEL = AVAILABLE_MODELS[0]?.id ?? '(none configured)';
 
+// Who sent a chat request in a user study, for the log.
+export interface StudyRequest {
+    sessionId: string;
+    participant: string;
+    condition: string;
+    block: string;
+    threadId: string;
+}
+
+// The system prompt without its research question section, for the chat-only
+// condition, which has no research question.
+function withoutResearchQuestion(system: string): string {
+    return system.replace(/## Research Question\n[\s\S]*?(?=\n---|\n## )/, '');
+}
+
+const MAX_LOGGED_TEXT = 12_000;
+const MAX_LOGGED_INPUT = 600;
+
+function textOfLastUser(uiMessages: UIMessage[]): string | null {
+    const last = uiMessages.at(-1);
+    return last?.role === 'user' ? textOfMessage(last) : null;
+}
+
 export interface GuidanceRequest {
     context: GuidanceContext;
     sessionId: string;
@@ -457,26 +486,89 @@ export async function runChat(
     res: ServerResponse,
     model?: string,
     pageHref?: string,
-    guidance?: GuidanceRequest
+    guidance?: GuidanceRequest,
+    study?: StudyRequest
 ): Promise<void> {
     const modelId = model || AVAILABLE_MODELS[0]?.id;
     if (!modelId) {
         throw new Error('No model available — see AVAILABLE_MODELS.');
     }
-    const [system, mcpTools] = await Promise.all([
+    const chatOnly = study?.condition === 'chat';
+    const [basePrompt, mcpTools] = await Promise.all([
         getSystemPrompt(pageHref),
         getMcpTools(),
     ]);
+    const system = chatOnly
+        ? `${withoutResearchQuestion(basePrompt)}\n\n${CHAT_ONLY_PROMPT_TEXT}`
+        : basePrompt;
     const tools: ToolSet = {
         ...mcpTools,
         ...dataTools,
         go_to_page: goToPageTool,
         get_page_details: getPageDetailsTool,
-        set_research_question: setResearchQuestionTool,
+        ...(chatOnly ? {} : { set_research_question: setResearchQuestionTool }),
     };
     const messages = await convertToModelMessages(uiMessages);
+    const startedAt = Date.now();
+    // One log line per request: the user's message (none for a continuation
+    // after a client-side tool call), the reply, its tool calls, tokens and
+    // time.
+    const logTurn = (payload: Record<string, unknown>) => {
+        if (!study) return;
+        void logGuidanceEvent({
+            event: 'chat_turn',
+            session_id: study.sessionId,
+            participant: study.participant,
+            condition: study.condition,
+            block: study.block,
+            thread_id: study.threadId,
+            payload: {
+                user_message: textOfLastUser(uiMessages),
+                continuation: uiMessages.at(-1)?.role !== 'user',
+                model: modelId,
+                page_href: pageHref ?? null,
+                latency_ms: Date.now() - startedAt,
+                ...payload,
+            },
+        });
+    };
     const streamReply = (replySystem: string, replyTools: ToolSet = tools) =>
         streamText({
+            onEnd: event => {
+                logTurn({
+                    reply: event.steps
+                        .map(step => step.text)
+                        .filter(Boolean)
+                        .join('\n\n')
+                        .slice(0, MAX_LOGGED_TEXT),
+                    tool_calls: event.steps.flatMap(step =>
+                        step.toolCalls.map(call => ({
+                            tool: call.toolName,
+                            input: JSON.stringify(call.input ?? null).slice(
+                                0,
+                                MAX_LOGGED_INPUT
+                            ),
+                        }))
+                    ),
+                    tool_errors: event.steps.flatMap(step =>
+                        step.content
+                            .filter(part => part.type === 'tool-error')
+                            .map(part =>
+                                part.type === 'tool-error'
+                                    ? `${part.toolName}: ${describeError(
+                                          part.error
+                                      )}`
+                                    : ''
+                            )
+                    ),
+                    steps: event.steps.length,
+                    finish_reason: event.finishReason,
+                    usage: event.totalUsage,
+                });
+            },
+            onError: ({ error }) => {
+                logTurn({ error: describeError(error) });
+            },
             model: getModel(modelId),
             system: replySystem,
             tools: replyTools,
@@ -504,7 +596,8 @@ export async function runChat(
                 uiMessages,
                 guidance,
                 modelId,
-                pageHref
+                pageHref,
+                study
             );
             if (classification.fresh) {
                 writer.write({
@@ -599,7 +692,8 @@ async function classifyTurn(
     uiMessages: UIMessage[],
     guidance: GuidanceRequest,
     modelId: string,
-    pageHref: string | undefined
+    pageHref: string | undefined,
+    study?: StudyRequest
 ): Promise<{
     value: Classification | undefined;
     fresh: boolean;
@@ -627,6 +721,8 @@ async function classifyTurn(
         session_id: guidance.sessionId,
         participant: guidance.participant,
         thread_id: guidance.threadId,
+        condition: study?.condition,
+        block: study?.block,
     };
     try {
         const {

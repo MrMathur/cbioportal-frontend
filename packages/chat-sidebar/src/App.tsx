@@ -19,7 +19,8 @@ import { ResearchQuestionBar } from '@/components/ResearchQuestionBar';
 import { EarlierQuestions } from '@/components/EarlierQuestions';
 import { BadgePlanSync } from '@/components/BadgePlanSync';
 import { PageActionResponder } from '@/components/PageActionResponder';
-import { guidanceEnabled } from '@/lib/guidanceFlags';
+import { chatOnly, guidanceEnabled, studySession } from '@/lib/guidanceFlags';
+import { ChatOnlyPageResponder } from '@/components/ChatOnlyPageResponder';
 import { SidebarRail } from '@/components/SidebarRail';
 import { useCrossTabSync } from '@/hooks/use-cross-tab-sync';
 import {
@@ -36,6 +37,7 @@ import { getSidebarMode, subscribeToSidebarMode } from '@/lib/sidebar-mode';
 import { threadListAdapter } from '@/lib/threadListAdapter';
 import {
     readLastThreadId,
+    startsStudySession,
     removeLegacyChatStorage,
     saveLastThreadId,
 } from '@/lib/threadStorage';
@@ -174,7 +176,10 @@ export function App() {
     // go_to_page tool triggers, so the open chat has to be restored or the
     // user lands in a blank one mid-conversation. Read once: the runtime
     // freezes this on its first render.
-    const [initialThreadId] = useState(readLastThreadId);
+    // A new study block opens with a new chat.
+    const [initialThreadId] = useState(() =>
+        startsStudySession(studySession) ? undefined : readLastThreadId()
+    );
 
     const runtime = useRemoteThreadListRuntime({
         adapter: threadListAdapter,
@@ -219,7 +224,8 @@ export function App() {
                     ) : (
                         <>
                             <ChatHeader models={models} />
-                            <ResearchQuestionBar />
+                            {!chatOnly && <ResearchQuestionBar />}
+                            {chatOnly && <ChatOnlyPageResponder />}
                             {guidanceEnabled && <EarlierQuestions />}
                             {guidanceEnabled && <BadgePlanSync />}
                             {guidanceEnabled && <PageActionResponder />}

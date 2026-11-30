@@ -152,6 +152,23 @@ export function removeLegacyChatStorage(): void {
     }
 }
 
+const STUDY_SESSION_KEY = `${PREFIX}studySession`;
+
+/**
+ * Whether this load starts a new study block (its session differs from the
+ * last one seen), which opens with a new chat. Remembers the session.
+ */
+export function startsStudySession(session: string): boolean {
+    if (!session) return false;
+    try {
+        if (localStorage.getItem(STUDY_SESSION_KEY) === session) return false;
+        localStorage.setItem(STUDY_SESSION_KEY, session);
+    } catch {
+        return false;
+    }
+    return true;
+}
+
 export function readLastThreadId(): string | undefined {
     try {
         return localStorage.getItem(LAST_THREAD_KEY) ?? undefined;

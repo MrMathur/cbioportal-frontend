@@ -4,7 +4,7 @@ import {
     matchCatalog,
     StudyContext,
 } from './catalogMatch';
-import { guidanceEnabled } from './guidanceFlags';
+import { pageContextEnabled } from './guidanceFlags';
 import { PageEvent } from './page-events';
 import { studyIdsFromHref } from './pageStudies';
 import { embedded, isFromParent, parentOrigin } from './parent-origin';
@@ -67,14 +67,14 @@ function onMessage(e: MessageEvent): void {
 
 /** Starts listening and asks for the catalog; a no-op unless enabled. */
 export function initCatalog(): void {
-    if (!guidanceEnabled || !embedded) return;
+    if (!pageContextEnabled || !embedded) return;
     window.addEventListener('message', onMessage);
     requestCatalog();
 }
 
 /** Called with every snapshot the host sends. */
 export function setCatalogPage(event: PageEvent): void {
-    if (!guidanceEnabled || !embedded) return;
+    if (!pageContextEnabled || !embedded) return;
     selectedStudyIds = studyIdsFromHref(event.href);
     const key = [...selectedStudyIds].sort().join(',');
     if (!key || key === requestedContextKey) return;
@@ -106,7 +106,7 @@ const CATALOG_WAIT_MS = 4000;
 
 /** The catalog, waiting briefly for it if the host hasn't answered yet. */
 export async function waitForCatalog(): Promise<Catalog | undefined> {
-    if (catalog || !guidanceEnabled || !embedded) return catalog;
+    if (catalog || !pageContextEnabled || !embedded) return catalog;
     if (catalogError) {
         catalogError = undefined;
         requestCatalog();

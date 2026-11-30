@@ -170,7 +170,19 @@ export function setBadgeHoverListener(
     hoverListener = listener;
 }
 
+// Told about every badge hovered, linked or not, for the study log.
+let hoverLogger: ((key: string) => void) | undefined;
+
+export function setBadgeHoverLogger(
+    logger: ((key: string) => void) | undefined
+): void {
+    hoverLogger = logger;
+}
+
 export function notifyBadgeHover(annotation: HighlightAnnotation | null): void {
+    if (annotation) {
+        hoverLogger?.(highlightKey(annotation.targetType, annotation.targetId));
+    }
     if (annotation && !annotation.linked) return;
     hoverListener?.(
         annotation

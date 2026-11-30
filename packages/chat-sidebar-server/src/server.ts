@@ -11,10 +11,37 @@ import {
     runReport,
     runStandaloneClassification,
     runTitle,
+    StudyRequest,
 } from './core.js';
 import { parseCandidates } from './highlights.js';
 import { parseGuidanceContext } from './classification.js';
-import { logGuidanceEvent, parseClientEvent } from './guidanceLog.js';
+import { readFile } from 'fs/promises';
+import {
+    GUIDANCE_LOG_PATH,
+    logGuidanceEvent,
+    parseClientEvent,
+} from './guidanceLog.js';
+import {
+    linesToCsv,
+    linesToJsonl,
+    parseLog,
+    selectLines,
+    timelineMarkdown,
+} from './studyExport.js';
+
+// The study fields a chat request carries (the sidebar's guidanceLog.ts).
+function parseStudyRequest(body: unknown): StudyRequest | undefined {
+    if (!body || typeof body !== 'object') return undefined;
+    const b = body as Record<string, unknown>;
+    const str = (x: unknown) => (typeof x === 'string' ? x.slice(0, 100) : '');
+    return {
+        sessionId: str(b.sessionId),
+        participant: str(b.participant),
+        condition: str(b.condition),
+        block: str(b.block),
+        threadId: str(b.threadId),
+    };
+}
 
 const PORT = Number(process.env.PORT || 4000);
 const HOST = process.env.HOST || '127.0.0.1';
@@ -53,7 +80,7 @@ app.get('/api/chat/models', (_req, res) => {
 });
 
 app.post('/api/chat/message', async (req, res) => {
-    const { messages, model, pageHref, guidance } = req.body ?? {};
+    const { messages, model, pageHref, guidance, study } = req.body ?? {};
     if (!Array.isArray(messages)) {
         res.status(400).json({ error: 'messages (array) required' });
         return;
@@ -65,7 +92,8 @@ app.post('/api/chat/message', async (req, res) => {
             res,
             model,
             pageHref,
-            guidance ? parseGuidanceContext(guidance) : undefined
+            guidance ? parseGuidanceContext(guidance) : undefined,
+            parseStudyRequest(study)
         );
     } catch (err) {
         console.error('chat message failed:', err);
@@ -114,6 +142,47 @@ app.post('/api/chat/log', (req, res) => {
     }
     void logGuidanceEvent(entry);
     res.status(204).end();
+});
+
+// One participant's study sessions, for the study panel's download: the
+// timeline (format=md, the default), or the events as csv or jsonl.
+app.get('/api/chat/study/export', async (req, res) => {
+    const participant =
+        typeof req.query.participant === 'string'
+            ? req.query.participant.trim()
+            : '';
+    if (!participant) {
+        res.status(400).json({ error: 'participant required' });
+        return;
+    }
+    const format =
+        req.query.format === 'csv' || req.query.format === 'jsonl'
+            ? req.query.format
+            : 'md';
+    let text = '';
+    try {
+        text = await readFile(GUIDANCE_LOG_PATH, 'utf-8');
+    } catch {
+        /* no log yet: an empty export */
+    }
+    const lines = selectLines(parseLog(text), participant);
+    const safe = participant.replace(/[^\w.-]+/g, '_');
+    const [body, type, suffix] =
+        format === 'csv'
+            ? [linesToCsv(lines), 'text/csv', 'events.csv']
+            : format === 'jsonl'
+            ? [linesToJsonl(lines), 'application/x-ndjson', 'events.jsonl']
+            : [
+                  timelineMarkdown(participant, lines),
+                  'text/markdown',
+                  'timeline.md',
+              ];
+    res.setHeader('Content-Type', `${type}; charset=utf-8`);
+    res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="${safe}-${suffix}"`
+    );
+    res.send(body);
 });
 
 app.post('/api/chat/report', async (req, res) => {

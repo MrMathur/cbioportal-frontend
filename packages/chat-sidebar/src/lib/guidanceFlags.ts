@@ -14,7 +14,32 @@ function readFlag(param: string, storageKey: string): boolean {
     }
 }
 
-export const guidanceEnabled = readFlag('guidance', 'chat-sidebar:guidance');
+const params = new URLSearchParams(window.location.search);
+
+// The user-study condition the host runs this sidebar in: 'chat' (the chat
+// alone, which still opens pages and answers the user's steps on the page)
+// or 'prototype' (the full guided assistant). Empty outside a study, where
+// the guidance flag decides.
+export type StudyCondition = 'chat' | 'prototype' | '';
+const conditionParam = params.get('condition');
+export const studyCondition: StudyCondition =
+    conditionParam === 'chat' || conditionParam === 'prototype'
+        ? conditionParam
+        : '';
+export const chatOnly = studyCondition === 'chat';
+
+export const guidanceEnabled =
+    studyCondition === 'prototype' ||
+    (studyCondition === '' && readFlag('guidance', 'chat-sidebar:guidance'));
+
+// The page is followed (catalog, page steps) in both study conditions.
+export const pageContextEnabled = guidanceEnabled || chatOnly;
+
+// The study block (participant, block number and topic) and its session id,
+// set by the host's study panel; a new block starts a new chat.
+export const studyBlock = params.get('block') ?? '';
+export const studyTopic = params.get('topic') ?? '';
+export const studySession = params.get('session') ?? '';
 
 // The per-reply classification badge, for checking the classifier. Kept
 // separate so study participants never see it.
@@ -35,8 +60,10 @@ function readSessionId(): string {
     }
 }
 
-// One per browser tab session; ties the log's events together.
-export const guidanceSessionId = guidanceEnabled ? readSessionId() : '';
+// The study block's session, or one per browser tab session; ties the log's
+// events together.
+export const guidanceSessionId =
+    studySession || (pageContextEnabled ? readSessionId() : '');
 
 // Optional participant code for a user study, passed by the host from its
 // own localStorage (chat-sidebar:participant).
@@ -47,7 +74,7 @@ export const guidanceParticipant =
 // portal's localStorage has chat-sidebar:pageUpdates = '0', passed on by the
 // host, or the iframe's own localStorage does).
 export const pageUpdatesEnabled =
-    guidanceEnabled &&
+    pageContextEnabled &&
     new URLSearchParams(window.location.search).get('pageUpdates') !== '0' &&
     (() => {
         try {

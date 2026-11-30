@@ -1,11 +1,11 @@
-// Request classification (codebook version 5): the model's raw reading of a
+// Request classification (codebook version 6): the model's raw reading of a
 // message, checked against the portal's catalog and the slots fixed by the
 // user or the page, and turned into a level and a degree of guidance. Pure,
 // so it can be tested without a model.
 
 import { z } from 'zod';
 
-export const CODEBOOK_VERSION = 5;
+export const CODEBOOK_VERSION = 6;
 
 export const SLOT_NAMES = [
     'cohort',
@@ -84,6 +84,11 @@ export const RawClassificationSchema = z.object({
         .describe(
             'True when the user explicitly asks for a collection of studies (e.g. "all TCGA PanCancer studies")'
         ),
+    needs_external_knowledge: z
+        .boolean()
+        .describe(
+            'True when part of the answer must come from outside the portal (e.g. which drivers are actionable)'
+        ),
     uses_open_page: z
         .boolean()
         .describe(
@@ -138,6 +143,9 @@ export interface Classification {
     core_slots: SlotName[];
     level: Level | null;
     guidance_degree: GuidanceDegree;
+    // The parts that put a data question at L2 or L3, e.g. "cohort:missing".
+    gaps: string[];
+    needs_external_knowledge: boolean;
     multi_part: boolean;
     // The separate answers a multi-part message asks for; empty otherwise.
     parts: string[];
@@ -352,19 +360,11 @@ function resolveCohort(
         source: 'chat',
     };
     const catalog = context.catalog;
-    if (raw.status === 'missing') {
-        if (hasSelectedStudy(context)) {
-            checks.push('cohort: whole selected study');
-            return {
-                status: 'specified',
-                value: 'whole study',
-                options: [],
-                source: 'page',
-            };
-        }
-        return slot;
-    }
+    // The cohort is never taken from the study: an open or named study
+    // leaves it missing.
+    if (raw.status === 'missing') return slot;
     if (!catalog) return slot;
+    if (isWholeOrAll(raw.value)) return { ...slot, options: [] };
 
     // Inside a selected study the study's own cancer types decide.
     if (hasSelectedStudy(context)) {
@@ -589,13 +589,35 @@ export function computeLevel(
     if (goal === 'explore' || goal === null) {
         return { level: 'L1', guidance_degree: 'orienting' };
     }
-    if (core.some(name => slots[name].status !== 'specified')) {
+    const gaps = levelGaps(slots, core);
+    if (gaps.some(g => !g.startsWith('cohort:') && !g.startsWith('study:'))) {
         return { level: 'L2', guidance_degree: 'directing' };
     }
-    if (slots.study.status !== 'specified') {
+    // Cohort and study: both open → L2, one open → L3, neither → L4.
+    if (gaps.length === 2) return { level: 'L2', guidance_degree: 'directing' };
+    if (gaps.length === 1) {
         return { level: 'L3', guidance_degree: 'directing_then_prescribing' };
     }
     return { level: 'L4', guidance_degree: 'light_prescribing_checking' };
+}
+
+/**
+ * The parts that keep a data question below L4: core slots that are missing
+ * or ambiguous, and the study while it isn't specified, as "slot:status".
+ */
+export function levelGaps(slots: Slots, core: SlotName[]): string[] {
+    if (core.length === 0) return [];
+    const names: SlotName[] = core.includes('study')
+        ? core
+        : [...core, 'study'];
+    return names
+        .filter(name => slots[name].status !== 'specified')
+        .map(name => `${name}:${slots[name].status}`);
+}
+
+// Values that name every cancer type or the whole study, not one type.
+function isWholeOrAll(value: string | null): boolean {
+    return /^(whole study|all cancer types)$/i.test((value ?? '').trim());
 }
 
 /**
@@ -763,18 +785,19 @@ export function resolveClassification(
             if (name === 'cohort') continue;
             slots[name] = applyFixed(name, slots[name], raw, context);
         }
-        // One study chosen and no cancer type named: its whole cohort.
+        // A study without a cancer type named: offer the cancer types in
+        // the open study, or the whole study.
         if (
             slots.cohort.status === 'missing' &&
             slots.study.status === 'specified' &&
             !raw.study_is_collection
         ) {
-            checks.push('cohort: whole study of the chosen study');
+            const types = (context.catalog?.selectedStudyCancerTypes ?? [])
+                .map(t => t.name)
+                .slice(0, MAX_OPTIONS - 1);
             slots.cohort = {
-                status: 'specified',
-                value: 'whole study',
-                options: [],
-                source: 'chat',
+                ...slots.cohort,
+                options: ['whole study', ...types],
             };
         }
     }
@@ -824,6 +847,8 @@ export function resolveClassification(
         core_slots: core,
         level,
         guidance_degree,
+        gaps: level === 'L2' || level === 'L3' ? levelGaps(slots, core) : [],
+        needs_external_knowledge: isData && raw.needs_external_knowledge,
         multi_part: raw.multi_part,
         parts: parts.map(p => p.name),
         part_answerability: parts.map(p => p.answerability),
