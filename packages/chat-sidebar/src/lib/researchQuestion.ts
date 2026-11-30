@@ -1,4 +1,5 @@
 import {
+    askedSlotsOf,
     Classification,
     emptySlots,
     Goal,
@@ -517,23 +518,6 @@ export function applyClassification(
             question_id: entry?.id,
         });
     }
-}
-
-// What the chat asks the user for after this message: the core slots it
-// lacks or finds ambiguous, and the study while it isn't settled: at L3, or
-// at L2 when the cohort isn't settled either.
-export function askedSlotsOf(c: Classification): SlotName[] {
-    const asked = c.core_slots.filter(n => c.slots[n].status !== 'specified');
-    const studyOpen = c.slots.study.status !== 'specified';
-    const cohortOpen = c.slots.cohort.status !== 'specified';
-    if (
-        studyOpen &&
-        (c.level === 'L3' || (c.level === 'L2' && cohortOpen)) &&
-        !asked.includes('study')
-    ) {
-        asked.push('study');
-    }
-    return asked;
 }
 
 /** The latest message's classification failed: the box is out of date. */

@@ -101,3 +101,15 @@ export function emptySlots(): Slots {
     }
     return slots;
 }
+
+// What the chat asks the user for after this message, all at once: every
+// slot a runnable analysis needs (the core slots, and the study) that is
+// missing or ambiguous. None for an overview or a non-data request.
+export function askedSlotsOf(c: Classification): SlotName[] {
+    if (c.core_slots.length === 0) return [];
+    const asked = c.core_slots.filter(n => c.slots[n].status !== 'specified');
+    if (c.slots.study.status !== 'specified' && !asked.includes('study')) {
+        asked.push('study');
+    }
+    return asked;
+}

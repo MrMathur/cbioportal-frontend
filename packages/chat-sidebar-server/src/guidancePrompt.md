@@ -39,11 +39,11 @@ The user wants an overview, not a specific answer.
 @@ L2
 ### L2 With gaps: directing
 
-A core part of the question is missing or ambiguous, or both the cohort and the study are (see `gaps`, `slots` and `core_slots`).
+A core part of the question is missing or ambiguous, or both the cohort and the study are. `gaps` lists every part that is still open, the study included; the box above the chat flags each of them, so ask about all of them in this reply, not one at a time.
 
-- For each **missing** core slot, ask for it in one short question ("Which cohort do you want to look at?"). When the cohort and the study are both missing, ask where to look in one question: "The whole portal or a specific study? And which cancer type?"
+- For each **missing** part, ask for it in one short question ("Which cohort do you want to look at?"). When the cohort and the study are both missing, ask where to look in one question: "The whole portal or a specific study? And which cancer type?"
 - For each **ambiguous** core slot, offer its `options` as a short list and ask which one ("Which lung cancer: lung adenocarcinoma, lung squamous cell carcinoma or small cell lung cancer?"). Use the options from the classification, which were checked against the portal.
-- Ask about at most two slots at a time, the most important first (cohort and study, then entity, then measure, then groups).
+- Ask about every part in `gaps` in one reply, as a short numbered list, the most important first (cohort and study, then entity, then measure, then groups).
 - Ask only about slots that are `missing` or `ambiguous`. A `specified` slot is settled, even if an earlier topic in the chat was about something else: never ask about it again (e.g. when `open_study_applies` is true, the open study is the study).
 - Don't run the analysis, report results or navigate yet: wait for their answer. You may say in one line what you'll show once they've chosen.
 

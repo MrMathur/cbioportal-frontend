@@ -18,9 +18,10 @@ import { Slot, SLOT_LABELS, SlotName } from '@/lib/classification';
 import { getCatalog } from '@/lib/catalog';
 import {
     resolveStudyText,
-    searchStudies,
+    searchStudyGroups,
     studyLabel,
 } from '@/lib/catalogMatch';
+import { SuggestionGroup } from '@/lib/slotSuggestions';
 import {
     Tooltip,
     TooltipContent,
@@ -76,6 +77,26 @@ const SOURCE_ICONS: Record<Slot['source'], typeof MessageCircleIcon> = {
     user: PencilIcon,
 };
 
+/** What the chips' colours and outlines mean, shown under the chips. */
+export const SlotLegend: FC = () => (
+    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10px] leading-4 text-muted-foreground">
+        <span className="inline-flex items-center gap-1">
+            <span className="inline-flex size-3 items-center justify-center rounded-full border border-yellow-500 bg-yellow-100 dark:bg-yellow-900/50">
+                <CircleHelpIcon className="size-2.5 text-yellow-700 dark:text-yellow-300" />
+            </span>
+            Needed: missing or unclear
+        </span>
+        <span className="inline-flex items-center gap-1">
+            <span className="size-3 rounded-full border border-[#3786c2]/30 bg-[#3786c2]/10" />
+            Set
+        </span>
+        <span className="inline-flex items-center gap-1">
+            <span className="size-3 rounded-full border border-dashed border-muted-foreground/50" />
+            Optional
+        </span>
+    </div>
+);
+
 interface Props {
     name: SlotName;
     slot: Slot;
@@ -84,8 +105,8 @@ interface Props {
     asked: boolean;
     // The cohort chosen, which the study search looks within first.
     cohort?: string;
-    // Extra choices for an empty slot, e.g. the open study's attributes.
-    suggestions: string[];
+    // Choices that fit the other slots first, then other useful ones.
+    suggestions: SuggestionGroup[];
     onSet: (value: string | null, via: 'option' | 'typed' | 'cleared') => void;
     onAsk: () => void;
 }
@@ -126,9 +147,10 @@ export const SlotChip: FC<Props> = ({
     const typed = draft.trim();
     const searching =
         catalog !== undefined && typed.length >= 2 && typed !== slot.value;
-    const studyResults = searching
-        ? searchStudies(catalog, typed, cohort).map(studyLabel)
-        : [];
+    const found = searching
+        ? searchStudyGroups(catalog, typed, cohort)
+        : { inCohort: [], others: [] };
+    const studyResults = [...found.inCohort, ...found.others];
 
     const submit = (e: FormEvent) => {
         e.preventDefault();
@@ -140,10 +162,37 @@ export const SlotChip: FC<Props> = ({
     };
 
     const options = slot.status === 'ambiguous' ? slot.options : [];
-    const picks = (searching
-        ? studyResults
-        : [...(slot.status === 'missing' ? slot.options : []), ...suggestions]
-    ).filter((v, i, all) => v && all.indexOf(v) === i && v !== slot.value);
+    // Typed words search the studies (the cohort's first); otherwise the
+    // chat's options for an empty slot lead, then the suggestions.
+    const pickGroups: SuggestionGroup[] = searching
+        ? [
+              {
+                  title: cohort ? `For ${cohort}` : undefined,
+                  items: found.inCohort.map(studyLabel),
+              },
+              {
+                  title: found.inCohort.length ? 'Other studies' : undefined,
+                  items: found.others.map(studyLabel),
+              },
+          ]
+        : [
+              {
+                  title: 'Suggested by the chat',
+                  items: slot.status === 'missing' ? slot.options : [],
+              },
+              ...suggestions,
+          ];
+    const shown = new Set<string>([...options, slot.value ?? '']);
+    const picks = pickGroups
+        .map(group => ({
+            ...group,
+            items: group.items.filter(item => {
+                if (!item || shown.has(item)) return false;
+                shown.add(item);
+                return true;
+            }),
+        }))
+        .filter(group => group.items.length > 0);
 
     return (
         <Popover
@@ -167,13 +216,16 @@ export const SlotChip: FC<Props> = ({
                                                 'border-[#3786c2]/30 bg-[#3786c2]/10 text-foreground hover:bg-[#3786c2]/15',
                                             needsAnswer &&
                                                 'border-yellow-500 bg-yellow-100 font-medium text-yellow-950 hover:bg-yellow-200 dark:bg-yellow-900/50 dark:text-yellow-100',
+                                            // Not set: a plain outline for a part the
+                                            // analysis needs (no question asked yet), a
+                                            // dotted one for an optional part.
                                             slot.status === 'missing' &&
                                                 !needsAnswer &&
                                                 cn(
-                                                    'border-dashed bg-transparent text-muted-foreground hover:border-[#3786c2]/50 hover:text-foreground',
+                                                    'bg-transparent text-muted-foreground hover:border-[#3786c2]/50 hover:text-foreground',
                                                     core
-                                                        ? 'border-muted-foreground/60'
-                                                        : 'border-border'
+                                                        ? 'border-muted-foreground/40'
+                                                        : 'border-dashed border-muted-foreground/50'
                                                 )
                                         )}
                                     />
@@ -235,7 +287,9 @@ export const SlotChip: FC<Props> = ({
                                 ? 'Needs your answer: click to choose.'
                                 : hasValue
                                 ? SOURCE_HINTS[slot.source]
-                                : 'Not set yet: click to add it.'}
+                                : core
+                                ? 'Not set yet: needed to run the analysis. Click to add it.'
+                                : 'Optional: click to add it.'}
                         </span>
                     </TooltipContent>
                 </Tooltip>
@@ -273,21 +327,31 @@ export const SlotChip: FC<Props> = ({
                             : 'No study matches these words.'}
                     </p>
                 )}
-                {picks.length > 0 && (
-                    <div className="mb-2 flex flex-wrap gap-1">
-                        {picks.slice(0, 10).map(pick => (
-                            <button
-                                key={pick}
-                                type="button"
-                                title={pick}
-                                onClick={() => choose(pick, 'option')}
-                                className="max-w-full truncate rounded-full border border-border px-1.5 py-0.5 text-[11px] hover:border-[#3786c2]/50 hover:bg-accent"
-                            >
-                                {pick}
-                            </button>
-                        ))}
+                {picks.map(group => (
+                    <div
+                        key={group.title ?? 'picks'}
+                        className="mb-2 flex flex-col gap-1"
+                    >
+                        {group.title && picks.length > 1 && (
+                            <span className="text-[10px] text-muted-foreground">
+                                {group.title}
+                            </span>
+                        )}
+                        <div className="flex flex-wrap gap-1">
+                            {group.items.slice(0, 8).map(pick => (
+                                <button
+                                    key={pick}
+                                    type="button"
+                                    title={pick}
+                                    onClick={() => choose(pick, 'option')}
+                                    className="max-w-full truncate rounded-full border border-border px-1.5 py-0.5 text-[11px] hover:border-[#3786c2]/50 hover:bg-accent"
+                                >
+                                    {pick}
+                                </button>
+                            ))}
+                        </div>
                     </div>
-                )}
+                ))}
                 <form onSubmit={submit} className="flex items-center gap-1">
                     <input
                         value={draft}

@@ -400,7 +400,7 @@ export function studyLabel(study: CatalogStudy): string {
 // The cancer types a cohort value names and all types below them: the type
 // with that exact name, or else every type whose name has all its words
 // ("lung cancer": every lung type). Empty when it names none ("whole study").
-function cohortTypeIds(
+export function cohortTypeIds(
     catalog: Catalog,
     cohort: string | undefined
 ): Set<string> {
@@ -449,6 +449,37 @@ export function searchStudies(
     return (narrowed.length ? narrowed : matching)
         .sort((a, b) => b.sampleCount - a.sampleCount)
         .slice(0, MAX_STUDY_RESULTS);
+}
+
+/**
+ * The studies whose name or id holds every typed word, those of the cohort
+ * first, then the others; each by size.
+ */
+export function searchStudyGroups(
+    catalog: Catalog,
+    text: string,
+    cohort?: string
+): { inCohort: CatalogStudy[]; others: CatalogStudy[] } {
+    const words = text
+        .toLowerCase()
+        .split(/[^a-z0-9]+/)
+        .filter(Boolean);
+    if (words.length === 0) return { inCohort: [], others: [] };
+    const matching = catalog.studies
+        .filter(study => {
+            const haystack = `${study.name} ${study.studyId}`.toLowerCase();
+            return words.every(w => haystack.includes(w));
+        })
+        .sort((a, b) => b.sampleCount - a.sampleCount);
+    const ids = cohortTypeIds(catalog, cohort);
+    return {
+        inCohort: matching
+            .filter(s => ids.has(s.cancerTypeId))
+            .slice(0, MAX_STUDY_RESULTS),
+        others: matching
+            .filter(s => !ids.has(s.cancerTypeId))
+            .slice(0, MAX_STUDY_RESULTS),
+    };
 }
 
 /** The one study a typed value names, as its label; undefined otherwise. */

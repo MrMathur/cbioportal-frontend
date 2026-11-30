@@ -23,8 +23,9 @@ import {
     TooltipTrigger,
 } from '@/components/ui/tooltip';
 import { TooltipIconButton } from '@/components/assistant-ui/elements/tooltip-icon-button';
-import { SlotChip } from '@/components/SlotChip';
-import { getStudyContext } from '@/lib/catalog';
+import { SlotChip, SlotLegend } from '@/components/SlotChip';
+import { getCatalog, getStudyContext } from '@/lib/catalog';
+import { slotSuggestions } from '@/lib/slotSuggestions';
 import { SLOT_LABELS, SLOT_NAMES, SlotName } from '@/lib/classification';
 import { logGuidanceEvent } from '@/lib/guidanceLog';
 import { syncPortalToSlots } from '@/lib/portalSync';
@@ -56,40 +57,14 @@ function readExpanded(): boolean {
     }
 }
 
-const MEASURE_PICKS = [
-    'mutation frequency',
-    'alteration frequency',
-    'copy number',
-    'mRNA expression',
-    'overall survival',
-    'progression-free survival',
-    'disease-free survival',
-    'TMB',
+// The parts a runnable (L4) analysis needs; groups and filter are optional
+// unless the question compares groups.
+const NEEDED_SLOTS: readonly SlotName[] = [
+    'cohort',
+    'study',
+    'entity',
+    'measure',
 ];
-
-// Choices offered for an empty slot from what the open study holds.
-function suggestionsFor(name: SlotName, research: ActiveResearch): string[] {
-    const context = getStudyContext();
-    switch (name) {
-        case 'measure':
-            return MEASURE_PICKS;
-        case 'groups':
-            return (context?.clinicalAttributes ?? [])
-                .filter(a => a.datatype === 'STRING')
-                .slice(0, 8)
-                .map(a => `by ${a.name}`);
-        case 'cohort': {
-            const picks = (context?.cancerTypes ?? [])
-                .slice(0, 6)
-                .map(t => t.name);
-            return research.slots.study.status === 'specified'
-                ? ['whole study', ...picks]
-                : picks;
-        }
-        default:
-            return [];
-    }
-}
 
 const EditableText: FC<{
     value: string;
@@ -484,67 +459,78 @@ export const ResearchLevels: FC<{ research: ActiveResearch }> = ({
                     <LevelIcon
                         icon={SlidersHorizontalIcon}
                         label="Concrete analysis"
-                        hint="The parts of the analysis. Yellow parts with ? need your answer; dashed ones are optional. An icon shows where each part came from: a speech bubble for the chat, a pointer for your clicks on the page, a pencil for your edits here. Click one to set it."
+                        hint="The parts of the analysis. Yellow parts with ? are needed and still missing or unclear; blue ones are set; dotted ones are optional. An icon shows where each part came from: a speech bubble for the chat, a pointer for your clicks on the page, a pencil for your edits here. Click one to set it."
                     />
-                    <div className="flex min-w-0 flex-1 flex-wrap gap-1">
-                        {SLOT_NAMES.map(name => (
-                            <SlotChip
-                                key={name}
-                                name={name}
-                                slot={research.slots[name]}
-                                core={
-                                    name === 'cohort' ||
-                                    name === 'entity' ||
-                                    name === 'measure'
-                                }
-                                asked={research.askedSlots.includes(name)}
-                                cohort={
-                                    research.slots.cohort.status === 'specified'
-                                        ? research.slots.cohort.value ??
-                                          undefined
-                                        : undefined
-                                }
-                                suggestions={suggestionsFor(name, research)}
-                                onSet={(value, via) => {
-                                    const before = research.slots[name];
-                                    // Filling a slot the chat asked for, or
-                                    // changing one that was set, goes to the
-                                    // chat too, so the reply follows the box.
-                                    const answersChat =
-                                        Boolean(value) &&
-                                        (research.askedSlots.includes(name) ||
-                                            (before.status === 'specified' &&
-                                                Boolean(before.value) &&
-                                                before.value !== value));
-                                    setSlotByUser(
-                                        threadId,
-                                        localId,
-                                        name,
-                                        value,
-                                        via
-                                    );
-                                    syncPortalToSlots();
-                                    if (answersChat && value) {
-                                        const text = slotAnswerMessage(
-                                            name,
-                                            value
-                                        );
-                                        appendWhenIdle(aui.thread, text, () =>
-                                            logGuidanceEvent(
-                                                'slot_answer_sent',
-                                                logThread,
-                                                {
-                                                    slot: name,
-                                                    new_value: value,
-                                                    question: text,
-                                                }
-                                            )
-                                        );
+                    <div className="flex min-w-0 flex-1 flex-col gap-1">
+                        <div className="flex min-w-0 flex-wrap gap-1">
+                            {SLOT_NAMES.map(name => (
+                                <SlotChip
+                                    key={name}
+                                    name={name}
+                                    slot={research.slots[name]}
+                                    core={NEEDED_SLOTS.includes(name)}
+                                    asked={research.askedSlots.includes(name)}
+                                    cohort={
+                                        research.slots.cohort.status ===
+                                        'specified'
+                                            ? research.slots.cohort.value ??
+                                              undefined
+                                            : undefined
                                     }
-                                }}
-                                onAsk={() => askAboutSlot(name)}
-                            />
-                        ))}
+                                    suggestions={slotSuggestions(
+                                        name,
+                                        research.slots,
+                                        getCatalog(),
+                                        getStudyContext()
+                                    )}
+                                    onSet={(value, via) => {
+                                        const before = research.slots[name];
+                                        // Filling a slot the chat asked for, or
+                                        // changing one that was set, goes to the
+                                        // chat too, so the reply follows the box.
+                                        const answersChat =
+                                            Boolean(value) &&
+                                            (research.askedSlots.includes(
+                                                name
+                                            ) ||
+                                                (before.status ===
+                                                    'specified' &&
+                                                    Boolean(before.value) &&
+                                                    before.value !== value));
+                                        setSlotByUser(
+                                            threadId,
+                                            localId,
+                                            name,
+                                            value,
+                                            via
+                                        );
+                                        syncPortalToSlots();
+                                        if (answersChat && value) {
+                                            const text = slotAnswerMessage(
+                                                name,
+                                                value
+                                            );
+                                            appendWhenIdle(
+                                                aui.thread,
+                                                text,
+                                                () =>
+                                                    logGuidanceEvent(
+                                                        'slot_answer_sent',
+                                                        logThread,
+                                                        {
+                                                            slot: name,
+                                                            new_value: value,
+                                                            question: text,
+                                                        }
+                                                    )
+                                            );
+                                        }
+                                    }}
+                                    onAsk={() => askAboutSlot(name)}
+                                />
+                            ))}
+                        </div>
+                        <SlotLegend />
                     </div>
                 </div>
             )}
