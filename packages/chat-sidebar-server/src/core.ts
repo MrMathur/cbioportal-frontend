@@ -46,6 +46,7 @@ import {
 import { guidanceBlock, parseSections } from './guidance.js';
 import { dataTools } from './data/tools.js';
 import { logGuidanceEvent } from './guidanceLog.js';
+import { ErrorKind, errorKind, errorMessage } from './errors.js';
 
 const vertexAnthropic = createVertexAnthropic({
     project: process.env.GOOGLE_VERTEX_PROJECT,
@@ -567,7 +568,10 @@ export async function runChat(
                 });
             },
             onError: ({ error }) => {
-                logTurn({ error: describeError(error) });
+                logTurn({
+                    error: describeError(error),
+                    error_kind: errorKind(error),
+                });
             },
             model: getModel(modelId),
             system: replySystem,
@@ -586,7 +590,9 @@ export async function runChat(
         });
 
     if (!guidance) {
-        await streamReply(system).pipeUIMessageStreamToResponse(res);
+        await streamReply(system).pipeUIMessageStreamToResponse(res, {
+            onError: errorMessage,
+        });
         return;
     }
 
@@ -623,10 +629,12 @@ export async function runChat(
                 ? { ...tools, set_highlights: setHighlightsTool }
                 : tools;
             writer.merge(
-                streamReply(replySystem, replyTools).toUIMessageStream()
+                streamReply(replySystem, replyTools).toUIMessageStream({
+                    onError: errorMessage,
+                })
             );
         },
-        onError: err => describeError(err),
+        onError: errorMessage,
     });
     await pipeUIMessageStreamToResponse({ response: res, stream });
 }
@@ -791,6 +799,64 @@ export async function runReport(
         ],
     });
     return text;
+}
+
+export interface ModelReadiness {
+    ok: boolean;
+    model: string;
+    kind?: ErrorKind;
+    message?: string;
+    checkedAt: string;
+}
+
+let readiness: { at: number; value: ModelReadiness } | undefined;
+const READINESS_TTL_MS = 2 * 60_000;
+
+/**
+ * Whether the default model answers: a one-token request, so a missing key or
+ * credit shows up before a study block rather than in front of a participant.
+ * Cached for two minutes; a failed request costs nothing.
+ */
+export async function checkModelReady(fresh = false): Promise<ModelReadiness> {
+    if (!fresh && readiness && Date.now() - readiness.at < READINESS_TTL_MS) {
+        return readiness.value;
+    }
+    const modelId = AVAILABLE_MODELS[0]?.id;
+    let value: ModelReadiness;
+    if (!modelId) {
+        value = {
+            ok: false,
+            model: MODEL,
+            kind: 'auth',
+            message: 'No model is configured: add an API key to .env.',
+            checkedAt: new Date().toISOString(),
+        };
+    } else {
+        try {
+            await generateText({
+                model: getModel(modelId),
+                messages: [{ role: 'user', content: 'Reply with OK.' }],
+                maxOutputTokens: 1,
+                maxRetries: 0,
+                abortSignal: AbortSignal.timeout(20_000),
+            });
+            value = {
+                ok: true,
+                model: modelId,
+                checkedAt: new Date().toISOString(),
+            };
+        } catch (err) {
+            value = {
+                ok: false,
+                model: modelId,
+                kind: errorKind(err),
+                message: errorMessage(err),
+                checkedAt: new Date().toISOString(),
+            };
+        }
+    }
+    readiness = { at: Date.now(), value };
+    return value;
 }
 
 // Titles come from the opening question alone — enough for a few words, and it

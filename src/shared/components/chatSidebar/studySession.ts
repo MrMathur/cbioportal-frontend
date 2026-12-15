@@ -1,4 +1,4 @@
-import { action, makeObservable, observable } from 'mobx';
+import { action, computed, makeObservable, observable } from 'mobx';
 import { getChatServerBase } from './chatServerBase';
 
 // The user study's current block, set in the study panel (StudyPanel.tsx):
@@ -17,6 +17,8 @@ export const STUDY_CONDITIONS: { value: StudyCondition; label: string }[] = [
 const STORAGE_KEY = 'chat-sidebar:study';
 
 interface StoredStudy {
+    // Off: the full prototype for everyday use, with no conditions or logs.
+    studyMode: boolean;
     participant: string;
     block: string;
     topic: string;
@@ -44,6 +46,7 @@ function newSessionId(): string {
 
 function readStored(): StoredStudy {
     const fallback: StoredStudy = {
+        studyMode: true,
         participant: '',
         block: '1',
         topic: '',
@@ -56,6 +59,7 @@ function readStored(): StoredStudy {
         const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null');
         if (!saved || typeof saved !== 'object') return fallback;
         return {
+            studyMode: saved.studyMode !== false,
             participant:
                 typeof saved.participant === 'string' ? saved.participant : '',
             block: typeof saved.block === 'string' ? saved.block : '1',
@@ -76,6 +80,7 @@ function readStored(): StoredStudy {
 }
 
 class StudySessionStore {
+    @observable studyMode: boolean;
     @observable participant: string;
     @observable block: string;
     @observable topic: string;
@@ -86,6 +91,7 @@ class StudySessionStore {
 
     constructor() {
         const saved = readStored();
+        this.studyMode = saved.studyMode;
         this.participant = saved.participant;
         this.block = saved.block;
         this.topic = saved.topic;
@@ -101,6 +107,7 @@ class StudySessionStore {
             localStorage.setItem(
                 STORAGE_KEY,
                 JSON.stringify({
+                    studyMode: this.studyMode,
                     participant: this.participant,
                     block: this.block,
                     topic: this.topic,
@@ -113,6 +120,21 @@ class StudySessionStore {
         } catch {
             /* the block lasts until the page reloads */
         }
+    }
+
+    /** The condition in effect: outside study mode, the full prototype. */
+    @computed get activeCondition(): StudyCondition {
+        return this.studyMode ? this.condition : 'prototype';
+    }
+
+    /** Turns study mode on or off; leaving it ends a running block. */
+    @action
+    setStudyMode(on: boolean) {
+        if (on === this.studyMode) return;
+        if (!on) this.endBlock();
+        this.studyMode = on;
+        this.sessionId = newSessionId();
+        this.save();
     }
 
     /** Starts a block: a new session (and chat), logged as block_start. */
@@ -172,6 +194,16 @@ class StudySessionStore {
             },
             true
         );
+    }
+
+    /** A block's report, written by the chat server when the block ends. */
+    reportUrl(block: string, download = false): string {
+        const params = new URLSearchParams({
+            participant: this.participant,
+            block,
+        });
+        if (download) params.set('download', '1');
+        return `${getChatServerBase()}/api/chat/study/report?${params}`;
     }
 
     exportUrl(format: 'md' | 'csv' | 'jsonl'): string {

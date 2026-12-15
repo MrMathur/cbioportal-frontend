@@ -171,7 +171,7 @@ export default class Container extends React.Component<IContainerProps, {}> {
                         <StudyPanel />
                         {/* Keyed by the study session, so a new block or
                             condition remounts the sidebar on a new chat. */}
-                        {studySession.condition !== 'dashboard' && (
+                        {studySession.activeCondition !== 'dashboard' && (
                             <ChatSidebar key={studySession.sessionId} />
                         )}
                     </div>

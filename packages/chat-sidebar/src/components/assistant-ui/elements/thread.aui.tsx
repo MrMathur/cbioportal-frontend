@@ -490,8 +490,21 @@ const ComposerAction: FC = () => {
 const MessageError: FC = () => {
     return (
         <MessagePrimitive.Error>
-            <ErrorPrimitive.Root className="aui-message-error-root border-destructive bg-destructive/10 text-destructive dark:bg-destructive/5 mt-2 rounded-md border p-3 text-sm dark:text-red-200">
-                <ErrorPrimitive.Message className="aui-message-error-message line-clamp-2" />
+            <ErrorPrimitive.Root className="aui-message-error-root border-destructive bg-destructive/10 text-destructive dark:bg-destructive/5 mt-2 flex flex-col items-start gap-2 rounded-md border p-3 text-sm dark:text-red-200">
+                <ErrorPrimitive.Message className="aui-message-error-message line-clamp-3" />
+                <ActionBarPrimitive.Reload
+                    render={
+                        <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="h-7 text-xs text-foreground"
+                        />
+                    }
+                >
+                    <RefreshCwIcon />
+                    Try again
+                </ActionBarPrimitive.Reload>
             </ErrorPrimitive.Root>
         </MessagePrimitive.Error>
     );

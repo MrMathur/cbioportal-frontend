@@ -152,6 +152,32 @@ export function removeLegacyChatStorage(): void {
     }
 }
 
+const STUDY_PARTICIPANT_KEY = `${PREFIX}studyParticipant`;
+
+/**
+ * In a user study, removes the chats, research questions and earlier
+ * questions an earlier participant left in this browser, the first time a
+ * new participant's block opens. Their logs stay on the server.
+ */
+export function clearForNewParticipant(participant: string): boolean {
+    if (!participant) return false;
+    try {
+        const last = localStorage.getItem(STUDY_PARTICIPANT_KEY);
+        if (last === participant) return false;
+        const keys: string[] = [];
+        for (let i = 0; i < localStorage.length; i++) {
+            const key = localStorage.key(i);
+            if (key?.startsWith(PREFIX)) keys.push(key);
+        }
+        keys.forEach(key => localStorage.removeItem(key));
+        localStorage.removeItem('chat-sidebar:selectedModel');
+        localStorage.setItem(STUDY_PARTICIPANT_KEY, participant);
+        return last !== null;
+    } catch {
+        return false;
+    }
+}
+
 const STUDY_SESSION_KEY = `${PREFIX}studySession`;
 
 /**

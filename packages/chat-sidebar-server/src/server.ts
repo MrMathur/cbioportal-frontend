@@ -11,8 +11,15 @@ import {
     runReport,
     runStandaloneClassification,
     runTitle,
+    checkModelReady,
     StudyRequest,
 } from './core.js';
+import {
+    listBlockReports,
+    reportPath,
+    safeName,
+    writeBlockReport,
+} from './blockReport.js';
 import { parseCandidates } from './highlights.js';
 import { parseGuidanceContext } from './classification.js';
 import { readFile } from 'fs/promises';
@@ -140,8 +147,78 @@ app.post('/api/chat/log', (req, res) => {
         res.status(400).json({ error: 'unknown or malformed event' });
         return;
     }
-    void logGuidanceEvent(entry);
+    const written = logGuidanceEvent(entry);
+    // The block's analysis report, written when it ends and again when the
+    // participant's answer is recorded.
+    if (
+        (entry.event === 'block_end' || entry.event === 'task_answer') &&
+        entry.participant &&
+        entry.block
+    ) {
+        void written.then(() =>
+            startBlockReport(entry.participant, entry.block ?? '')
+        );
+    }
     res.status(204).end();
+});
+
+function startBlockReport(participant: string, block: string): Promise<void> {
+    return writeBlockReport(participant, block).then(
+        path => console.log(`[study] block report written: ${path}`),
+        err => console.error('[study] block report failed:', err)
+    );
+}
+
+function queryText(value: unknown): string {
+    return typeof value === 'string' ? value.trim().slice(0, 100) : '';
+}
+
+// Whether the assistant can reply (key and credit), for the study panel to
+// warn before a block starts.
+app.get('/api/chat/study/ready', async (req, res) => {
+    res.json(await checkModelReady(req.query.fresh === '1'));
+});
+
+// The blocks of a participant that have a report.
+app.get('/api/chat/study/reports', async (req, res) => {
+    const participant = queryText(req.query.participant);
+    if (!participant) {
+        res.status(400).json({ error: 'participant required' });
+        return;
+    }
+    res.json({ blocks: await listBlockReports(participant) });
+});
+
+// One block's analysis report: shown in the browser, or downloaded with
+// download=1.
+app.get('/api/chat/study/report', async (req, res) => {
+    const participant = queryText(req.query.participant);
+    const block = queryText(req.query.block);
+    if (!participant || !block) {
+        res.status(400).json({ error: 'participant and block required' });
+        return;
+    }
+    let text: string;
+    try {
+        text = await readFile(reportPath(participant, block), 'utf-8');
+    } catch {
+        res.status(404)
+            .type('text/plain')
+            .send(`No report yet for ${participant}, block ${block}.`);
+        return;
+    }
+    if (req.query.download === '1') {
+        res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
+        res.setHeader(
+            'Content-Disposition',
+            `attachment; filename="${safeName(participant)}-block-${safeName(
+                block
+            )}-analysis.md"`
+        );
+    } else {
+        res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    }
+    res.send(text);
 });
 
 // One participant's study sessions, for the study panel's download: the

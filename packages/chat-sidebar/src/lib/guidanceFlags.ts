@@ -28,6 +28,11 @@ export const studyCondition: StudyCondition =
         : '';
 export const chatOnly = studyCondition === 'chat';
 
+// In a user study (either condition with a sidebar), participants see only
+// the block's chat: no model picker, no new chat and no list of other chats.
+// The prototype keeps its research report button.
+export const studyMode = studyCondition !== '';
+
 export const guidanceEnabled =
     studyCondition === 'prototype' ||
     (studyCondition === '' && readFlag('guidance', 'chat-sidebar:guidance'));

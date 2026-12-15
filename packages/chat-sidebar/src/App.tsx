@@ -19,7 +19,13 @@ import { ResearchQuestionBar } from '@/components/ResearchQuestionBar';
 import { EarlierQuestions } from '@/components/EarlierQuestions';
 import { BadgePlanSync } from '@/components/BadgePlanSync';
 import { PageActionResponder } from '@/components/PageActionResponder';
-import { chatOnly, guidanceEnabled, studySession } from '@/lib/guidanceFlags';
+import {
+    chatOnly,
+    guidanceEnabled,
+    guidanceParticipant,
+    studyMode,
+    studySession,
+} from '@/lib/guidanceFlags';
 import { ChatOnlyPageResponder } from '@/components/ChatOnlyPageResponder';
 import { SidebarRail } from '@/components/SidebarRail';
 import { useCrossTabSync } from '@/hooks/use-cross-tab-sync';
@@ -37,6 +43,7 @@ import { getSidebarMode, subscribeToSidebarMode } from '@/lib/sidebar-mode';
 import { threadListAdapter } from '@/lib/threadListAdapter';
 import {
     readLastThreadId,
+    clearForNewParticipant,
     startsStudySession,
     removeLegacyChatStorage,
     saveLastThreadId,
@@ -177,9 +184,12 @@ export function App() {
     // user lands in a blank one mid-conversation. Read once: the runtime
     // freezes this on its first render.
     // A new study block opens with a new chat.
-    const [initialThreadId] = useState(() =>
-        startsStudySession(studySession) ? undefined : readLastThreadId()
-    );
+    const [initialThreadId] = useState(() => {
+        if (studyMode) clearForNewParticipant(guidanceParticipant);
+        return startsStudySession(studySession)
+            ? undefined
+            : readLastThreadId();
+    });
 
     const runtime = useRemoteThreadListRuntime({
         adapter: threadListAdapter,

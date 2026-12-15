@@ -29,7 +29,7 @@ import {
     subscribe,
 } from '@/lib/chatSession';
 import { downloadTextFile } from '@/lib/download';
-import { chatOnly } from '@/lib/guidanceFlags';
+import { chatOnly, studyMode } from '@/lib/guidanceFlags';
 import { logGuidanceEvent } from '@/lib/guidanceLog';
 import { embedded } from '@/lib/parent-origin';
 import { appendScreenshotAppendix } from '@/lib/report';
@@ -103,7 +103,7 @@ export const ChatHeader: FC<{ models: ModelInfo[] }> = ({ models }) => {
                 cBioPortal Chat
             </div>
             <div className="ml-auto flex flex-shrink-0 items-center gap-1.5">
-                {models.length > 1 && (
+                {!studyMode && models.length > 1 && (
                     <select
                         className="h-7 max-w-40 cursor-pointer rounded-[3px] border border-border bg-transparent px-1 text-[11px] leading-tight text-muted-foreground hover:text-foreground disabled:opacity-60"
                         value={selectedModel ?? ''}
@@ -142,34 +142,36 @@ export const ChatHeader: FC<{ models: ModelInfo[] }> = ({ models }) => {
                         )}
                     </TooltipIconButton>
                 )}
-                <ButtonGroup>
-                    <Button
-                        variant="outline"
-                        size="sm"
-                        title="New chat"
-                        onClick={() => aui.threads.switchToNewThread()}
-                    >
-                        <PlusIcon />
-                        New chat
-                    </Button>
-                    <Popover open={chatsOpen} onOpenChange={setChatsOpen}>
-                        <PopoverTrigger
-                            render={
-                                <Button
-                                    variant="outline"
-                                    size="icon-sm"
-                                    aria-label="Open chats"
-                                    title="Chats"
-                                >
-                                    <ChevronDownIcon />
-                                </Button>
-                            }
-                        />
-                        <PopoverContent className="w-80 p-2">
-                            <ThreadList onNavigate={closeChats} />
-                        </PopoverContent>
-                    </Popover>
-                </ButtonGroup>
+                {!studyMode && (
+                    <ButtonGroup>
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            title="New chat"
+                            onClick={() => aui.threads.switchToNewThread()}
+                        >
+                            <PlusIcon />
+                            New chat
+                        </Button>
+                        <Popover open={chatsOpen} onOpenChange={setChatsOpen}>
+                            <PopoverTrigger
+                                render={
+                                    <Button
+                                        variant="outline"
+                                        size="icon-sm"
+                                        aria-label="Open chats"
+                                        title="Chats"
+                                    >
+                                        <ChevronDownIcon />
+                                    </Button>
+                                }
+                            />
+                            <PopoverContent className="w-80 p-2">
+                                <ThreadList onNavigate={closeChats} />
+                            </PopoverContent>
+                        </Popover>
+                    </ButtonGroup>
+                )}
                 {embedded && (
                     <TooltipIconButton
                         tooltip="Collapse chat"

@@ -443,9 +443,14 @@ export default class ChatSidebar extends React.Component<{}, {}> {
             'portalUrl',
             window.location.origin + normalizeBasePath(getLoadConfig().basePath)
         );
-        // The study condition decides the sidebar's features (chat or the
-        // full prototype), and the running block names the session.
-        params.set('condition', studySession.condition);
+        // In study mode the condition decides the sidebar's features (chat
+        // or the full prototype), and the running block names the session.
+        // Outside it the sidebar is the full prototype.
+        if (studySession.studyMode) {
+            params.set('condition', studySession.condition);
+        } else {
+            params.set('guidance', '1');
+        }
         if (studySession.running) {
             params.set('session', studySession.sessionId);
             params.set('block', studySession.block);
